@@ -88,6 +88,7 @@
   .cmp:last-child { border-bottom: 0; }
   .cmp-h { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 2px; }
   .wrow .prerow { margin-bottom: 4px; }
+  .hist { width: 100%; height: auto; background: rgba(0,0,0,.18); border-radius: 12px; margin-bottom: 8px; }
   .prerow { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
   .prerow input[type=text] { flex: 1; min-width: 0; }
   .prerow input[type=number] { width: 120px; flex: none; text-align: right; }
@@ -431,9 +432,63 @@ function viewHome() {
   return memberCard + formCard + result + '<button class="full sub" data-act="resetAll" style="margin-top:4px">처음부터 다시 (여행 포함 초기화)</button>';
 }
 
+// ---- 환율이 바뀌면? (예산 기준 환전액 변화) ----
+function simHtml(t) {
+  if (!t) return "";
+  const f = fund(t);
+  if (!(f.budget > 0)) return '<div class="card"><h2>환율이 바뀌면?</h2><p class="empty">예산 탭에 총 예산을 넣으면, 환율이 변할 때 환전액이 어떻게 달라지는지 보여 드려요.</p></div>';
+  const cur = f.cur || "JPY", r0 = S.rates[cur] || 1, fd = r0 >= 100 ? 2 : 0, days = f.days > 0 ? f.days : 0;
+  const fx = v => cs(cur) + num(v, fd);
+  const rows = [-5, -3, 0, 3, 5].map(p => {
+    const r = r0 * (1 + p / 100), amt = f.budget / r;
+    return `<div class="line" style="${p === 0 ? "font-weight:700;color:var(--accent)" : ""}"><span>${p === 0 ? "현재" : (p > 0 ? "+" : "") + p + "%"} · ${num(r, 4)}원</span><b>${fx(amt)}${days ? ` · 하루 ${fx(amt / days)}` : ""}</b></div>`;
+  }).join("");
+  return `<div class="card"><h2>환율이 바뀌면? (${ck(cur)})</h2><p class="note" style="margin-top:0">예산 ${won(f.budget)}을 그대로 환전한다고 할 때, 환율이 오르면 받는 ${ck(cur)}가 줄어요.</p>${rows}</div>`;
+}
+
+// ---- 환율 추이 (최근 30일, 은행 기준 환율. 성공하면 휴대폰에 저장) ----
+const histState = {}; let histToken = 0; let calcPicked = false;
+function dayStr(off) { const d = new Date(); d.setDate(d.getDate() + off); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+function histHtml(cur) {
+  const h = (S.hist || {})[cur], st = histState[cur];
+  const pts = st !== "empty" && h && h.data && h.data.length > 1 ? h.data : null;
+  if (!pts) return `<p class="empty">${st === "loading" ? "불러오는 중이에요..." : st === "empty" ? "이 통화는 추이를 제공하지 않아요." : st === "fail" ? "추이를 불러오지 못했어요. 인터넷을 확인해 주세요." : ""}</p>`;
+  const rs = pts.map(p => p.r), min = Math.min(...rs), max = Math.max(...rs), avg = rs.reduce((a, b) => a + b, 0) / rs.length, last = rs[rs.length - 1];
+  const X = i => 10 + i / (pts.length - 1) * 280, Y = v => 100 - (v - min) / ((max - min) || 1) * 80;
+  const path = pts.map((p, i) => `${i ? "L" : "M"}${X(i).toFixed(1)} ${Y(p.r).toFixed(1)}`).join(" ");
+  const diff = (last / avg - 1) * 100;
+  const msg = Math.abs(diff) < 0.3 ? "한 달 평균과 비슷해요." : diff > 0 ? `한 달 평균보다 ${diff.toFixed(1)}% 높아요 (환전엔 불리)` : `한 달 평균보다 ${(-diff).toFixed(1)}% 낮아요 (환전엔 유리)`;
+  return `<svg viewBox="0 0 300 110" class="hist"><path d="${path}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(pts.length - 1).toFixed(1)}" cy="${Y(last).toFixed(1)}" r="4" fill="var(--accent)"/></svg>
+    <div class="line"><span>가장 최근 (${pts[pts.length - 1].d.slice(5).replace("-", "/")})</span><b>${num(last, 4)}원</b></div>
+    <div class="line"><span>한 달 평균</span><b>${num(avg, 4)}원</b></div>
+    <div class="line"><span>가장 높은 날 / 낮은 날</span><b>${num(max, 4)} / ${num(min, 4)}원</b></div>
+    <p class="note" style="color:${diff > 0.3 ? "var(--danger)" : "var(--accent)"}">${msg}</p>
+    <p class="note">${st === "fail" ? "최신 값을 불러오지 못해 저장된 값을 보여줘요. " : ""}은행 기준 환율이라 실제 환전 환율과 다르고, 주말은 직전 영업일 값이에요.</p>`;
+}
+async function loadHist(cur) {
+  if (!cur || cur === "KRW") return;
+  const tok = ++histToken, cached = (S.hist || {})[cur];
+  if (cached && cached.time === today()) { histState[cur] = "ok"; const b = $("histBox"); if (b) b.innerHTML = histHtml(cur); return; }
+  histState[cur] = cached ? "ok" : "loading";
+  const box = $("histBox"); if (box) box.innerHTML = histHtml(cur);
+  try {
+    const res = await fetch(`https://api.frankfurter.dev/v2/rates?base=${cur}&quotes=KRW&from=${dayStr(-30)}&to=${dayStr(0)}`);
+    if (!res.ok) throw new Error("http " + res.status);
+    const j = await res.json();
+    let data = [];
+    if (Array.isArray(j)) data = j.map(x => ({ d: x.date, r: x.rate }));
+    else if (j && j.rates) data = Object.entries(j.rates).map(([d, v]) => ({ d, r: typeof v === "object" ? v.KRW : v }));
+    data = data.filter(x => x.d && x.r > 0).sort((a, b) => a.d < b.d ? -1 : 1);
+    if (data.length < 2) histState[cur] = "empty";
+    else { S.hist = S.hist || {}; S.hist[cur] = { time: today(), data }; histState[cur] = "ok"; save(); }
+  } catch (e) { histState[cur] = "fail"; }
+  if (tok === histToken && calcCur === cur && tab === "rates") { const b = $("histBox"); if (b) b.innerHTML = histHtml(cur); }
+}
+
 // ============ 화면: 환율 ============
 function viewRates() {
   const t = trip();
+  if (!calcPicked) calcCur = (t && fund(t).cur) || "JPY";
   const rateRows = Object.keys(CURS).filter(c => c !== "KRW").map(c =>
     `<div class="rate-row"><span>${cs(c)} ${CURS[c][0]}</span><input type="number" step="any" inputmode="decimal" value="${S.rates[c]}" data-rate="${c}"><span class="mute" style="flex:none;margin:0">원</span></div>`).join("");
   const calcChips = Object.keys(CURS).filter(c => c !== "KRW").map(c => `<button class="chip ${calcCur === c ? "on" : ""}" data-act="calcCur" data-v="${c}">${cs(c)} ${ck(c)}</button>`).join("");
@@ -442,6 +497,8 @@ function viewRates() {
       <div class="big" id="cRes">0원</div><p class="note" id="cNote">1${ck(calcCur)} =${num(S.rates[calcCur], 4)}원 (기준환율)</p>
       <label>원화로 입력 → 외화</label><input id="cKrw" type="number" inputmode="numeric" placeholder="예: 10000">
       <div class="big" id="cRes2" style="font-size:20px">${cs(calcCur)}0</div></div>
+    <div class="card"><h2>환율 추이 · 최근 30일</h2><p class="note" style="margin-top:0">위 계산기에서 고른 통화의 흐름이에요. 환전 시점을 고를 때 참고하세요.</p><div id="histBox">${histHtml(calcCur)}</div></div>
+    ${simHtml(t)}
     <div class="card"><h2>기준환율 (1단위 = 몇 원)</h2>${rateRows}
       <button class="full sub" data-act="fetchRates">최신 환율 불러오기 (인터넷 필요)</button>
       <p class="note">${S.rateTime ? "마지막 갱신: " + esc(S.rateTime) : "아직 불러오지 않음. 현재 값은 참고용 기본값이니 실제 환율에 맞게 고쳐 주세요."}<br>화면의 환율은 기준 환율이며 실제 환전·카드 환율과 다를 수 있습니다. 환전 수수료는 환율에 포함돼 있으니, 현찰 살 때 환율을 넣으면 수수료까지 반영돼요.</p></div>`;
@@ -682,7 +739,7 @@ function render() {
   $("tripLine").textContent = t ? "현재 여행: " + t.name : "여행을 만들어 시작하세요";
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
   $("view").innerHTML = ({ home: viewHome, rates: viewRates, stats: viewStats, budget: viewBudget })[tab]();
-  if (tab === "rates") updateCalc();
+  if (tab === "rates") { updateCalc(); loadHist(calcCur); }
   if (tab === "home") updateHint();
 }
 function updateHint() {
@@ -793,7 +850,7 @@ function act(a, b) {
     copy(text);
   }
   if (a === "copyLink") copy(makeLink(t));
-  if (a === "calcCur") { calcCur = b.dataset.v; render(); }
+  if (a === "calcCur") { calcCur = b.dataset.v; calcPicked = true; render(); }
   if (a === "fetchRates") fetchRates();
   if (a === "addWish") {
     wishOf(fund(t)).push({ id: uid(), name: "", price: 0 }); save(); render();
