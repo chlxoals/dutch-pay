@@ -521,7 +521,12 @@ function statsOut(t) {
   if (hasBudget) {
     const rest = f.budget - D.total, left = D.n - D.filled, pct2 = Math.round(D.total / f.budget * 100);
     if (left > 0) head += `<div class="line"><span>하루 권장 지출 (남은 ${left}일)</span><b>${won(Math.max(rest, 0) / left)} · ${fx(Math.max(rest, 0) / left)}</b></div>`;
-    if (pct2 > 100) head += '<p class="note" style="color:var(--danger)">예산을 넘었어요.</p>';
+    if (done) {
+      // 여행이 끝난 뒤에는 경고 대신 결과를 퍼센트로
+      if (pct2 > 100) head += `<p class="note" style="color:var(--danger)">예산을 ${pct2 - 100}% 넘게 썼어요.</p>`;
+      else if (pct2 === 100) head += '<p class="note">예산을 딱 맞게 썼어요.</p>';
+      else head += `<p class="note" style="color:var(--accent)">예산의 ${100 - pct2}%를 아꼈어요.</p>`;
+    } else if (pct2 > 100) head += '<p class="note" style="color:var(--danger)">예산을 넘었어요.</p>';
     else if (pct2 >= 80) head += '<p class="note" style="color:var(--danger)">예산의 80%를 넘었어요.</p>';
   }
   const dayBudget = hasBudget && D.n ? f.budget / D.n : 0;
