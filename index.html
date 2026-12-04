@@ -514,13 +514,18 @@ function statsOut(t) {
       ${hasPlan ? `<div class="bar"><span class="lb">계획</span><div class="bg"><i style="width:${p / maxC * 100}%;background:#3b4a6e"></i></div><span class="val">${won(p)}</span></div>` : ""}
       <div class="bar"><span class="lb">실제</span><div class="bg"><i style="width:${a / maxC * 100}%;background:${over ? "var(--danger)" : COLORS[c]}"></i></div><span class="val">${won(a)}</span></div></div>`;
   }).join("");
+  const maxCell = Math.max(...D.byDay.flatMap(x => CATS.map(c => x.cats[c])), 1);
+  const perDay = D.byDay.filter(x => x.sum > 0).map(x => `<div class="cmp"><div class="cmp-h"><b>${x.d}일차</b><span style="color:var(--accent)">${won(x.sum)} · ${fx(x.sum)}</span></div>
+    ${CATS.filter(c => x.cats[c] > 0).map(c => `<div class="bar"><span class="lb">${c}</span><div class="bg"><i style="width:${x.cats[c] / maxCell * 100}%;background:${COLORS[c]}"></i></div><span class="val">${won(x.cats[c])}</span></div>`).join("")}</div>`).join("");
+  const totalNote = done ? "" : `<p class="note">${D.filled}일 기록 기준이에요. 마지막 날까지 적으면 최종 결과가 돼요.</p>`;
   let acc = 0;
   const used = CATS.filter(c => D.byCat[c] > 0);
   const stops = used.map(c => { const p = D.byCat[c] / D.total * 100, s = `${COLORS[c]} ${acc}% ${acc + p}%`; acc += p; return s; }).join(", ");
   const pieLegend = used.map(c => `<div class="line"><span><i class="dot" style="background:${COLORS[c]}"></i>${c}</span><b>${Math.round(D.byCat[c] / D.total * 100)}% · ${won(D.byCat[c])}</b></div>`).join("");
   return `<div class="card"><h2>예산 비교</h2>${head}</div>
     <div class="card"><h2>언제 얼마 썼나</h2><div class="legend">${legend}</div>${dayRows}${dayBudget ? `<p class="note">흰 세로선은 하루 예산(${won(dayBudget)})이에요.</p>` : ""}</div>
-    <div class="card"><h2>무엇에 썼나 (계획과 비교)</h2>${cmp}</div>
+    <div class="card"><h2>일차별로 무엇에 썼나</h2>${perDay}</div>
+    <div class="card"><h2>총합 (계획과 비교)</h2>${cmp}${totalNote}</div>
     <div class="card"><h2>쓴 돈의 비율</h2><div class="pie" style="background:radial-gradient(circle at center, #161e33 0 42%, transparent 43%), conic-gradient(${stops})"></div>${pieLegend}</div>`;
 }
 function viewStats() {
@@ -535,7 +540,8 @@ function viewStats() {
     <div class="grid2">${CATS.map(c => `<div><label>${c}</label><input type="number" inputmode="decimal" step="any" data-dd="${d}|${c}" value="${(dd[d] || {})[c] > 0 ? dd[d][c] : ""}" placeholder="0"></div>`).join("")}</div></details>`).join("");
   return `<div class="card"><h2>날짜별 지출 기록</h2>
     <p class="note" style="margin-top:0">${cs(cur)} ${CURS[cur][0]} 기준으로 쓴 만큼 적어요. 이 기록이 예산과 비교돼요. (정산 탭은 함께 쓴 돈을 나누는 용도예요.)</p>${daysHtml}</div>
-    <div id="statsOut">${statsOut(t)}</div>`;
+    ${t.ended ? `<div id="statsOut">${statsOut(t)}</div><button class="full sub" data-act="reopen">기록 수정하기</button>`
+      : '<button class="full" data-act="endTrip">여행 종료하고 통계 보기</button>'}`;
 }
 
 // ============ 화면: 공동경비 ============
@@ -689,6 +695,14 @@ function act(a, b) {
     const rowEl = b.closest("[data-eid]");
     rowEl.querySelector('[data-f="rate"]').value = e.rate; rowEl.querySelector("[data-hint]").textContent = hintText(e);
   }
+  if (a === "endTrip") {
+    const D = dayData(t);
+    if (!(D.total > 0)) { alert("지출을 한 번도 적지 않았어요. 날짜별로 쓴 돈을 먼저 적어 주세요."); return; }
+    if (D.filled < D.n && !confirm(`${D.n}일 중 ${D.filled}일만 기록했어요. 이대로 여행을 종료할까요?`)) return;
+    t.ended = true; save(); render();
+    const so = $("statsOut"); if (so) so.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  if (a === "reopen") { t.ended = false; save(); render(); }
   if (a === "addRow") {
     t.expenses.push(blankRow(t)); showResult = false; save(); render();
     const rows = document.querySelectorAll("[data-eid]"); const last = rows[rows.length - 1];
