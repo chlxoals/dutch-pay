@@ -88,6 +88,9 @@
   .cmp:last-child { border-bottom: 0; }
   .cmp-h { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 2px; }
   .daybars { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+  .daydiff { margin-top: 8px; }
+  .daydiff .line { font-size: 14px; padding: 5px 0; }
+  .daydiff-total { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line); border-bottom: 0; font-weight: 700; }
   .pie { width: 160px; height: 160px; border-radius: 50%; margin: 4px auto 14px; }
   .tr.done { opacity: .55; }
   .tr.done b { text-decoration: line-through; }
@@ -483,8 +486,20 @@ function daySumText(t, d) {
 function dayBars(t, d) {
   const x = dayData(t).byDay[d - 1];
   if (!x || x.sum <= 0) return "";
+  const f = fund(t), D = dayData(t), al = allocOf(f), n = D.n || 1;
+  const fx = v => cs(D.cur) + num(v / D.r, D.r >= 100 ? 2 : 0);
   const max = Math.max(...CATS.map(c => x.cats[c]), 1);
-  return `<div class="daybars">${CATS.filter(c => x.cats[c] > 0).map(c => `<div class="bar"><span class="lb">${c}</span><div class="bg"><i style="width:${x.cats[c] / max * 100}%;background:${COLORS[c]}"></i></div><span class="val">${won(x.cats[c])}</span></div>`).join("")}</div>`;
+  let h = `<div class="daybars">${CATS.filter(c => x.cats[c] > 0).map(c => `<div class="bar"><span class="lb">${c}</span><div class="bg"><i style="width:${x.cats[c] / max * 100}%;background:${COLORS[c]}"></i></div><span class="val">${won(x.cats[c])}</span></div>`).join("")}</div>`;
+  const diffs = CATS.filter(c => (parseFloat(al[c]) || 0) > 0).map(c => {
+    const diff = (parseFloat(al[c]) || 0) / n - x.cats[c], over = diff < 0;
+    return `<div class="line"><span>${c} <span class="mute" style="display:inline;margin:0">(하루 계획 ${won((parseFloat(al[c]) || 0) / n)})</span></span><b style="color:${over ? "var(--danger)" : "var(--accent)"}">${won(Math.abs(diff))} ${over ? "초과" : "아낌"}</b></div>`;
+  }).join("");
+  if (diffs) h += `<div class="daydiff">${diffs}</div>`;
+  if (f.budget > 0) {
+    const free = f.budget / n - x.sum;
+    h += `<div class="line daydiff-total"><span>오늘 여유돈 <span class="mute" style="display:inline;margin:0">(하루 예산 ${won(f.budget / n)} 기준)</span></span><b style="color:${free >= 0 ? "var(--accent)" : "var(--danger)"}">${free >= 0 ? "" : "-"}${won(Math.abs(free))} · ${fx(Math.abs(free))}</b></div>`;
+  }
+  return h;
 }
 function statsOut(t) {
   const f = fund(t), D = dayData(t), plan = allocOf(f);
