@@ -486,11 +486,13 @@ function statsOut(t) {
   let head = "";
   if (hasBudget) {
     const diff = f.budget - D.total, pct = Math.round(D.total / f.budget * 100);
-    const msg = done ? (diff >= 0 ? `예산보다 ${won(diff)} 아꼈어요` : `예산보다 ${won(-diff)} 더 썼어요`)
-      : (diff >= 0 ? `지금까지 ${won(D.total)} 썼고 예산이 ${won(diff)} 남았어요` : `지금까지 ${won(D.total)} 써서 예산을 ${won(-diff)} 넘었어요`);
+    const w2 = v => `${won(v)}(${fx(v)})`;
+    const msg = done ? (diff >= 0 ? `예산보다 ${w2(diff)} 아꼈어요` : `예산보다 ${w2(-diff)} 더 썼어요`)
+      : (diff >= 0 ? `지금까지 ${w2(D.total)} 썼고 예산이 ${w2(diff)} 남았어요` : `지금까지 ${w2(D.total)} 써서 예산을 ${w2(-diff)} 넘었어요`);
     head = `<div class="big" style="font-size:20px;color:${diff >= 0 ? "var(--accent)" : "var(--danger)"}">${msg}</div>
       <div class="bar"><span class="lb">사용 ${pct}%</span><div class="bg"><i style="width:${Math.min(pct, 100)}%;${pct > 100 ? "background:var(--danger)" : ""}"></i></div><span class="val">${won(D.total)}</span></div>
-      <div class="line"><span>계획한 예산</span><b>${won(f.budget)}</b></div>`;
+      <div class="line"><span>계획한 예산</span><b>${won(f.budget)} · ${fx(f.budget)}</b></div>
+      <div class="line"><span>${diff >= 0 ? "남은 예산" : "초과한 금액"}</span><b style="color:${diff >= 0 ? "var(--accent)" : "var(--danger)"}">${won(Math.abs(diff))} · ${fx(Math.abs(diff))}</b></div>`;
   } else head = '<p class="note">예산 탭에서 총 예산을 정하면 계획과 비교해 드려요.</p>';
   head += `<div class="line"><span>쓴 돈 (${D.filled}/${D.n}일 기록)</span><b>${won(D.total)} · ${fx(D.total)}</b></div>
     <div class="line"><span>하루 평균</span><b>${won(D.total / Math.max(D.filled, 1))}</b></div>`;
