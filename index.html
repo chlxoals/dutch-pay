@@ -87,6 +87,9 @@
   .cmp { padding: 8px 0; border-bottom: 1px solid var(--line); }
   .cmp:last-child { border-bottom: 0; }
   .cmp-h { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 2px; }
+  .prerow { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .prerow input[type=text] { flex: 1; min-width: 0; }
+  .prerow input[type=number] { width: 120px; flex: none; text-align: right; }
   .daybars { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
   .daydiff { margin-top: 8px; }
   .daydiff .line { font-size: 14px; padding: 5px 0; }
@@ -622,11 +625,34 @@ function updatePlan(t) {
   if ($("planLabel")) $("planLabel").textContent = s.label;
   if ($("planRest")) { $("planRest").textContent = s.value; $("planRest").style.color = s.over ? "var(--danger)" : "var(--accent)"; }
 }
+// ---- 미리 나가는 돈(항공권·숙소·유심 등, 원화) + 이번 여행 총 비용 ----
+function preOf(f) { f.pre = f.pre || []; return f.pre; }
+const preTotal = f => preOf(f).reduce((s, x) => s + (parseFloat(x.amount) || 0), 0);
+function totalHtml(t) {
+  const f = fund(t), pre = preTotal(f), local = parseFloat(f.budget) || 0, all = pre + local;
+  if (!(all > 0)) return '<p class="empty">미리 나가는 돈과 현지 예산을 넣으면 이번 여행 총 비용이 나와요.</p>';
+  return `<div class="big" style="margin-top:0">${won(all)}</div>
+    <div class="line"><span>미리 나가는 돈</span><b>${won(pre)}</b></div>
+    <div class="line"><span>현지 예산</span><b>${won(local)}</b></div>`;
+}
+function updateTotal(t) {
+  if ($("preSummary")) $("preSummary").innerHTML = totalHtml(t);
+  if ($("preSum")) $("preSum").textContent = won(preTotal(fund(t)));
+}
 function viewBudget() {
   const t = trip();
   if (!t) return startCard();
   const f = fund(t), cur = f.cur || "JPY";
-  return `<div class="card"><h2>예산 설정</h2>
+  if (!preOf(f).length) f.pre.push({ id: uid(), name: "", amount: 0 });
+  const preRows = f.pre.map(x => `<div class="prerow"><input type="text" data-pre="${x.id}" data-pf="name" value="${esc(x.name || "")}" placeholder="예: 항공권">
+    <input type="number" inputmode="numeric" data-pre="${x.id}" data-pf="amount" value="${x.amount > 0 ? x.amount : ""}" placeholder="0">
+    <button class="del" data-act="delPre" data-id="${x.id}">삭제</button></div>`).join("");
+  return `<div class="card"><h2>이번 여행 총 비용</h2><div id="preSummary">${totalHtml(t)}</div></div>
+    <div class="card"><h2>미리 나가는 돈</h2>
+    <p class="note" style="margin-top:0">항공권, 숙소, 유심, 교통패스처럼 출발 전에 결제하는 돈이에요. 원화로 적어요. 현지 예산과 통계에는 섞이지 않아요.</p>
+    ${preRows}<button class="full sub" data-act="addPre">+ 추가</button>
+    <div class="line" style="margin-top:10px"><span>합계</span><b id="preSum">${won(preTotal(f))}</b></div></div>
+    <div class="card"><h2>현지 예산 설정</h2>
     <label style="margin-top:0">총 예산 (원)</label><input type="number" inputmode="numeric" data-b="budget" value="${f.budget || ""}" placeholder="예: 1000000">
     <div class="row"><div><label>여행 일수 (3박 4일은 4)</label><input type="number" inputmode="numeric" data-b="days" value="${f.days || ""}" placeholder="예: 6"></div>
     <div><label>현지 통화</label><select data-b="cur">${Object.keys(CURS).filter(c => c !== "KRW").map(c => `<option value="${c}" ${c === cur ? "selected" : ""}>${cs(c)} ${CURS[c][0]}</option>`).join("")}</select></div></div></div>
@@ -727,6 +753,12 @@ function act(a, b) {
     const so = $("statsOut"); if (so) so.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   if (a === "reopen") { t.ended = false; save(); render(); }
+  if (a === "addPre") {
+    preOf(fund(t)).push({ id: uid(), name: "", amount: 0 }); save(); render();
+    const ins = document.querySelectorAll('[data-pf="name"]'); const last = ins[ins.length - 1];
+    if (last) last.focus({ preventScroll: false });
+  }
+  if (a === "delPre") { const f = fund(t); f.pre = preOf(f).filter(x => x.id !== b.dataset.id); save(); render(); }
   if (a === "addRow") {
     t.expenses.push(blankRow(t)); showResult = false; save(); render();
     const rows = document.querySelectorAll("[data-eid]"); const last = rows[rows.length - 1];
@@ -759,7 +791,12 @@ function act(a, b) {
 $("view").addEventListener("click", e => { const b = e.target.closest("[data-act]"); if (b) act(b.dataset.act, b); });
 $("view").addEventListener("input", e => {
   const el = e.target, t = trip();
-  if (el.dataset.b && t) { fund(t)[el.dataset.b] = el.dataset.b === "cur" ? el.value : (parseFloat(el.value) || 0); save(); $("budgetBox").innerHTML = budgetInfo(t); updatePlan(t); return; }
+  if (el.dataset.pre && t) {
+    const r = preOf(fund(t)).find(x => x.id === el.dataset.pre);
+    if (r) { if (el.dataset.pf === "name") r.name = el.value; else r.amount = parseFloat(el.value) || 0; save(); updateTotal(t); }
+    return;
+  }
+  if (el.dataset.b && t) { fund(t)[el.dataset.b] = el.dataset.b === "cur" ? el.value : (parseFloat(el.value) || 0); save(); $("budgetBox").innerHTML = budgetInfo(t); updatePlan(t); updateTotal(t); return; }
   if (el.dataset.dd && t) {
     const [d, c] = el.dataset.dd.split("|"), dd = daily(t); dd[d] = dd[d] || {}; dd[d][c] = parseFloat(el.value) || 0; save();
     const so = $("statsOut"); if (so) so.innerHTML = statsOut(t);
