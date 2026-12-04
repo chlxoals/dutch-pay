@@ -87,6 +87,7 @@
   .cmp { padding: 8px 0; border-bottom: 1px solid var(--line); }
   .cmp:last-child { border-bottom: 0; }
   .cmp-h { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 2px; }
+  .wrow .prerow { margin-bottom: 4px; }
   .prerow { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
   .prerow input[type=text] { flex: 1; min-width: 0; }
   .prerow input[type=number] { width: 120px; flex: none; text-align: right; }
@@ -330,11 +331,6 @@ function compute(t) {
   return { owe, paid, total, byCat, byDay, byCur, transfers };
 }
 const nameOf = (t, id) => (t.members.find(m => m.id === id) || { name: "?" }).name;
-function avgRate(t, cur) { // 환전 기록의 가중 평균 환율
-  const rec = (t.exch || []).filter(x => x.cur === cur);
-  const k = rec.reduce((s, x) => s + x.krw, 0), f = rec.reduce((s, x) => s + x.foreign, 0);
-  return f > 0 ? k / f : null;
-}
 function guessCat(name) {
   for (const c in KEYWORDS) if (KEYWORDS[c].some(k => name.includes(k))) return c;
   return "";
@@ -365,7 +361,7 @@ function rowHtml(e, i, t) {
       <div><label>날짜</label><input data-f="date" type="date" value="${e.date}"></div></div>
       <label>환율 (1<span data-unit>${ck(e.cur)}</span> = 몇 원)</label>
       <div class="row"><div><input data-f="rate" type="number" step="any" inputmode="decimal" value="${e.rate}"></div>
-      <button class="sub small" data-act="rateBase" data-id="${e.id}">오늘 환율</button><button class="sub small" data-act="rateAvg" data-id="${e.id}">내 환전 평균</button></div>
+      <button class="sub small" data-act="rateBase" data-id="${e.id}">오늘 환율</button></div>
       <label>함께한 사람 (체크한 사람끼리 나눠요)</label>
       <div class="checks">${t.members.map(m => `<label><input type="checkbox" data-f="mem" value="${m.id}" ${e.members.includes(m.id) ? "checked" : ""}>${esc(m.name)}</label>`).join("")}</div>
     </details></div>`;
@@ -441,15 +437,6 @@ function viewRates() {
   const rateRows = Object.keys(CURS).filter(c => c !== "KRW").map(c =>
     `<div class="rate-row"><span>${cs(c)} ${CURS[c][0]}</span><input type="number" step="any" inputmode="decimal" value="${S.rates[c]}" data-rate="${c}"><span class="mute" style="flex:none;margin:0">원</span></div>`).join("");
   const calcChips = Object.keys(CURS).filter(c => c !== "KRW").map(c => `<button class="chip ${calcCur === c ? "on" : ""}" data-act="calcCur" data-v="${c}">${cs(c)} ${ck(c)}</button>`).join("");
-  const exchCard = t ? `<div class="card"><h2>환전 기록 · 실제 적용 환율</h2>
-      <div class="row"><div><label>환전한 사람</label><select id="xWho">${t.members.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select></div>
-      <div><label>통화</label><select id="xCur">${Object.keys(CURS).filter(c => c !== "KRW").map(c => `<option value="${c}">${cs(c)} ${CURS[c][0]}</option>`).join("")}</select></div></div>
-      <div class="row"><div><label>낸 원화</label><input id="xKrw" type="number" inputmode="numeric" placeholder="예: 150000"></div>
-      <div><label>받은 외화</label><input id="xFor" type="number" step="any" inputmode="decimal" placeholder="예: 16000"></div></div>
-      <button class="full" data-act="addExch">환전 기록 추가</button>
-      ${(t.exch || []).length ? (t.exch).map(x => `<div class="exp"><div class="top"><b>${esc(nameOf(t, x.who))} · ${won(x.krw)} → ${cs(x.cur)}${num(x.foreign)}</b><button class="del" data-act="delExch" data-id="${x.id}">삭제</button></div>
-        <small>적용 환율 1${ck(x.cur)} =${num(x.krw / x.foreign, 4)}원</small></div>`).join("") : '<p class="empty">환전 내역을 넣으면 실제 적용 환율을 계산합니다.</p>'}
-      ${Object.keys(CURS).filter(c => avgRate(t, c)).map(c => `<div class="line"><span>${ck(c)} 평균 환율</span><b>${num(avgRate(t, c), 4)}원</b></div>`).join("")}</div>` : "";
   return `<div class="card"><h2>환율 계산기</h2><div class="chips">${calcChips}</div>
       <label id="cLabel">${ck(calcCur)} 금액 (${cs(calcCur)})</label><input id="cAmt" type="number" step="any" inputmode="decimal" placeholder="예: 5">
       <div class="big" id="cRes">0원</div><p class="note" id="cNote">1${ck(calcCur)} =${num(S.rates[calcCur], 4)}원 (기준환율)</p>
@@ -457,7 +444,7 @@ function viewRates() {
       <div class="big" id="cRes2" style="font-size:20px">${cs(calcCur)}0</div></div>
     <div class="card"><h2>기준환율 (1단위 = 몇 원)</h2>${rateRows}
       <button class="full sub" data-act="fetchRates">최신 환율 불러오기 (인터넷 필요)</button>
-      <p class="note">${S.rateTime ? "마지막 갱신: " + esc(S.rateTime) : "아직 불러오지 않음. 현재 값은 참고용 기본값이니 실제 환율에 맞게 고쳐 주세요."}<br>화면의 환율은 기준 환율이며 실제 환전·카드 환율과 다를 수 있습니다.</p></div>${exchCard}`;
+      <p class="note">${S.rateTime ? "마지막 갱신: " + esc(S.rateTime) : "아직 불러오지 않음. 현재 값은 참고용 기본값이니 실제 환율에 맞게 고쳐 주세요."}<br>화면의 환율은 기준 환율이며 실제 환전·카드 환율과 다를 수 있습니다. 환전 수수료는 환율에 포함돼 있으니, 현찰 살 때 환율을 넣으면 수수료까지 반영돼요.</p></div>`;
 }
 
 // ============ 화면: 통계 ============
@@ -639,10 +626,35 @@ function updateTotal(t) {
   if ($("preSummary")) $("preSummary").innerHTML = totalHtml(t);
   if ($("preSum")) $("preSum").textContent = won(preTotal(fund(t)));
 }
+// ---- 쇼핑 위시리스트 (현지 통화 가격 → 원화 환산, 쇼핑 예산과 비교) ----
+function wishOf(f) { f.wish = f.wish || []; return f.wish; }
+function wishSummary(t) {
+  const f = fund(t), cur = f.cur || "JPY", r = S.rates[cur] || 1, fd = r >= 100 ? 2 : 0;
+  const local = wishOf(f).reduce((s, x) => s + (parseFloat(x.price) || 0), 0), krw = Math.round(local * r);
+  const plan = parseFloat(allocOf(f)["쇼핑"]) || 0;
+  let h = `<div class="line"><span>합계</span><b>${cs(cur)}${num(local, fd)} · ${won(krw)}</b></div>`;
+  if (!(local > 0)) return h;
+  if (plan > 0) {
+    const diff = plan - krw;
+    h += `<div class="line"><span>쇼핑 예산</span><b>${won(plan)}</b></div>
+      <div class="line"><span>${diff >= 0 ? "다 사도 남는 쇼핑 예산" : "쇼핑 예산 초과"}</span><b style="color:${diff >= 0 ? "var(--accent)" : "var(--danger)"}">${won(Math.abs(diff))} · ${cs(cur)}${num(Math.abs(diff) / r, fd)}</b></div>`;
+  } else h += '<p class="note">위의 예산 나누기에서 쇼핑 칸에 금액을 적으면 비교해 드려요.</p>';
+  return h;
+}
+function updateWish(t) {
+  const f = fund(t), cur = f.cur || "JPY", r = S.rates[cur] || 1;
+  wishOf(f).forEach(x => { const el = document.querySelector(`[data-wk="${x.id}"]`); if (el) el.textContent = (parseFloat(x.price) || 0) > 0 ? "≈ " + won((parseFloat(x.price) || 0) * r) : ""; });
+  const u = $("wishUnit"); if (u) u.textContent = cs(cur) + " " + CURS[cur][0];
+  const s = $("wishSum"); if (s) s.innerHTML = wishSummary(t);
+}
 function viewBudget() {
   const t = trip();
   if (!t) return startCard();
   const f = fund(t), cur = f.cur || "JPY";
+  if (!wishOf(f).length) f.wish.push({ id: uid(), name: "", price: 0 });
+  const wishRows = f.wish.map(x => `<div class="wrow"><div class="prerow"><input type="text" data-wish="${x.id}" data-wf="name" value="${esc(x.name || "")}" placeholder="예: 화장품">
+    <input type="number" step="any" inputmode="decimal" data-wish="${x.id}" data-wf="price" value="${x.price > 0 ? x.price : ""}" placeholder="0">
+    <button class="del" data-act="delWish" data-id="${x.id}">삭제</button></div><small class="mute" data-wk="${x.id}" style="display:block;text-align:right;margin:-2px 0 8px">${(parseFloat(x.price) || 0) > 0 ? "≈ " + won((parseFloat(x.price) || 0) * (S.rates[cur] || 1)) : ""}</small></div>`).join("");
   if (!preOf(f).length) f.pre.push({ id: uid(), name: "", amount: 0 });
   const preRows = f.pre.map(x => `<div class="prerow"><input type="text" data-pre="${x.id}" data-pf="name" value="${esc(x.name || "")}" placeholder="예: 항공권">
     <input type="number" inputmode="numeric" data-pre="${x.id}" data-pf="amount" value="${x.amount > 0 ? x.amount : ""}" placeholder="0">
@@ -657,7 +669,11 @@ function viewBudget() {
     <div class="row"><div><label>여행 일수 (3박 4일은 4)</label><input type="number" inputmode="numeric" data-b="days" value="${f.days || ""}" placeholder="예: 6"></div>
     <div><label>현지 통화</label><select data-b="cur">${Object.keys(CURS).filter(c => c !== "KRW").map(c => `<option value="${c}" ${c === cur ? "selected" : ""}>${cs(c)} ${CURS[c][0]}</option>`).join("")}</select></div></div></div>
     <div class="card"><h2>환전과 한도</h2><div id="budgetBox">${budgetInfo(t)}</div></div>
-    <div class="card"><h2>예산 나누기 (직접 적기)</h2>${planHtml(t)}</div>`;
+    <div class="card"><h2>예산 나누기 (직접 적기)</h2>${planHtml(t)}</div>
+    <div class="card"><h2>쇼핑 위시리스트</h2>
+    <p class="note" style="margin-top:0">사고 싶은 것의 현지 가격을 <span id="wishUnit">${cs(cur)} ${CURS[cur][0]}</span>로 적으면 원화로 바꿔서 쇼핑 예산과 비교해요.</p>
+    ${wishRows}<button class="full sub" data-act="addWish">+ 추가</button>
+    <div id="wishSum" style="margin-top:10px">${wishSummary(t)}</div></div>`;
 }
 
 // ============ 렌더 ============
@@ -687,7 +703,7 @@ function updateCalc() {
 
 // ============ 동작 ============
 function newTrip(name) {
-  const t = { id: uid(), name: name || "새 여행", members: [], expenses: [], exch: [], fund: { per: 0, budget: 0, days: 0 }, sent: {} };
+  const t = { id: uid(), name: name || "새 여행", members: [], expenses: [], fund: { per: 0, budget: 0, days: 0 }, sent: {} };
   S.trips.push(t); S.cur = t.id; save(); return t;
 }
 function importFromHash() {
@@ -701,7 +717,7 @@ function importFromHash() {
   } catch (e) { setTimeout(() => toast("링크를 읽을 수 없습니다"), 300); }
 }
 function makeLink(t) {
-  const json = JSON.stringify({ name: t.name, members: t.members, expenses: t.expenses.map(e => { const { krw, ...r } = e; return r; }), exch: t.exch || [], fund: t.fund || null });
+  const json = JSON.stringify({ name: t.name, members: t.members, expenses: t.expenses.map(e => { const { krw, ...r } = e; return r; }), fund: t.fund || null });
   return location.origin + location.pathname + "#t=" + btoa(unescape(encodeURIComponent(json))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 async function fetchRates() {
@@ -731,16 +747,15 @@ function act(a, b) {
   }
   if (a === "delMember") {
     const id = b.dataset.id;
-    if (t.expenses.some(e => e.amount > 0 && (e.payer === id || e.members.includes(id))) || (t.exch || []).some(x => x.who === id)) { alert("이 사람이 포함된 지출이나 환전 기록이 있습니다. 먼저 삭제해 주세요."); return; }
+    if (t.expenses.some(e => e.amount > 0 && (e.payer === id || e.members.includes(id)))) { alert("이 사람이 포함된 지출이 있습니다. 먼저 삭제해 주세요."); return; }
     t.members = t.members.filter(m => m.id !== id);
     t.expenses.forEach(e => { e.members = e.members.filter(x => x !== id); if (e.payer === id && t.members[0]) e.payer = t.members[0].id; });
     showResult = false; save(); render();
   }
   if (a === "cat") { form.cat = form.cat === b.dataset.v ? "" : b.dataset.v; form.catAuto = false; document.querySelectorAll("#catChips .chip").forEach(x => x.classList.toggle("on", x.dataset.v === form.cat)); }
-  if (a === "rateBase" || a === "rateAvg") {
+  if (a === "rateBase") {
     const e = t.expenses.find(x => x.id === b.dataset.id); if (!e) return;
-    const r = a === "rateBase" ? S.rates[e.cur] : avgRate(t, e.cur);
-    if (!r) { toast("이 통화의 환전 기록이 없습니다"); return; }
+    const r = S.rates[e.cur];
     e.rate = +Number(r).toFixed(4); save();
     const rowEl = b.closest("[data-eid]");
     rowEl.querySelector('[data-f="rate"]').value = e.rate; rowEl.querySelector("[data-hint]").textContent = hintText(e);
@@ -780,23 +795,28 @@ function act(a, b) {
   if (a === "copyLink") copy(makeLink(t));
   if (a === "calcCur") { calcCur = b.dataset.v; render(); }
   if (a === "fetchRates") fetchRates();
-  if (a === "addExch") {
-    const krw = parseFloat($("xKrw").value), foreign = parseFloat($("xFor").value);
-    if (!(krw > 0) || !(foreign > 0)) { alert("낸 원화와 받은 외화를 입력해 주세요."); return; }
-    t.exch = t.exch || []; t.exch.push({ id: uid(), who: $("xWho").value, cur: $("xCur").value, krw, foreign }); save(); render(); toast("환전 기록을 추가했습니다");
+  if (a === "addWish") {
+    wishOf(fund(t)).push({ id: uid(), name: "", price: 0 }); save(); render();
+    const ins = document.querySelectorAll('[data-wf="name"]'); const last = ins[ins.length - 1];
+    if (last) last.focus();
   }
-  if (a === "delExch") { t.exch = t.exch.filter(x => x.id !== b.dataset.id); save(); render(); }
+  if (a === "delWish") { const f = fund(t); f.wish = wishOf(f).filter(x => x.id !== b.dataset.id); save(); render(); }
 }
 
 $("view").addEventListener("click", e => { const b = e.target.closest("[data-act]"); if (b) act(b.dataset.act, b); });
 $("view").addEventListener("input", e => {
   const el = e.target, t = trip();
+  if (el.dataset.wish && t) {
+    const r = wishOf(fund(t)).find(x => x.id === el.dataset.wish);
+    if (r) { if (el.dataset.wf === "name") r.name = el.value; else r.price = parseFloat(el.value) || 0; save(); updateWish(t); }
+    return;
+  }
   if (el.dataset.pre && t) {
     const r = preOf(fund(t)).find(x => x.id === el.dataset.pre);
     if (r) { if (el.dataset.pf === "name") r.name = el.value; else r.amount = parseFloat(el.value) || 0; save(); updateTotal(t); }
     return;
   }
-  if (el.dataset.b && t) { fund(t)[el.dataset.b] = el.dataset.b === "cur" ? el.value : (parseFloat(el.value) || 0); save(); $("budgetBox").innerHTML = budgetInfo(t); updatePlan(t); updateTotal(t); return; }
+  if (el.dataset.b && t) { fund(t)[el.dataset.b] = el.dataset.b === "cur" ? el.value : (parseFloat(el.value) || 0); save(); $("budgetBox").innerHTML = budgetInfo(t); updatePlan(t); updateTotal(t); updateWish(t); return; }
   if (el.dataset.dd && t) {
     const [d, c] = el.dataset.dd.split("|"), dd = daily(t); dd[d] = dd[d] || {}; dd[d][c] = parseFloat(el.value) || 0; save();
     const so = $("statsOut"); if (so) so.innerHTML = statsOut(t);
@@ -805,7 +825,7 @@ $("view").addEventListener("input", e => {
     return;
   }
   if (el.dataset.p && t) {
-    allocOf(fund(t))[el.dataset.p] = parseFloat(el.value) || 0; save(); updatePlan(t); return;
+    allocOf(fund(t))[el.dataset.p] = parseFloat(el.value) || 0; save(); updatePlan(t); updateWish(t); return;
   }
   if (el.dataset.f && rowUpdate(el)) return;
   if (el.id === "eAmt" || el.id === "eRate") updateHint();
