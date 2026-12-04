@@ -88,7 +88,8 @@
   .cmp:last-child { border-bottom: 0; }
   .cmp-h { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 2px; }
   .wrow .prerow { margin-bottom: 4px; }
-  .hist { width: 100%; height: auto; background: rgba(0,0,0,.18); border-radius: 12px; margin-bottom: 8px; }
+  .hist { width: 100%; height: auto; background: rgba(0,0,0,.18); border-radius: 12px; margin-bottom: 8px; touch-action: pan-y; cursor: crosshair; display: block; }
+  .histtip { font-size: 15px; font-weight: 700; margin: 2px 0 6px; min-height: 22px; }
   .prerow { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
   .prerow input[type=text] { flex: 1; min-width: 0; }
   .prerow input[type=number] { width: 120px; flex: none; text-align: right; }
@@ -449,40 +450,75 @@ function simHtml(t) {
 // ---- 환율 추이 (최근 30일, 은행 기준 환율. 성공하면 휴대폰에 저장) ----
 const histState = {}; let histToken = 0; let calcPicked = false;
 function dayStr(off) { const d = new Date(); d.setDate(d.getDate() + off); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+const HPER = { "1w": ["1주", 7], "1m": ["1달", 30], "3m": ["3달", 90], "1y": ["1년", 365] };
+let histPeriod = "1m"; let histView = null;
+const hkey = cur => cur + "|" + histPeriod;
+const fmtR = v => v >= 100 ? num(v, 1) : v >= 1 ? num(v, 2) : num(v, 4);
 function histHtml(cur) {
-  const h = (S.hist || {})[cur], st = histState[cur];
+  const k = hkey(cur), h = (S.hist || {})[k], st = histState[k];
   const pts = st !== "empty" && h && h.data && h.data.length > 1 ? h.data : null;
+  histView = null;
   if (!pts) return `<p class="empty">${st === "loading" ? "불러오는 중이에요..." : st === "empty" ? "이 통화는 추이를 제공하지 않아요." : st === "fail" ? "추이를 불러오지 못했어요. 인터넷을 확인해 주세요." : ""}</p>`;
-  const rs = pts.map(p => p.r), min = Math.min(...rs), max = Math.max(...rs), avg = rs.reduce((a, b) => a + b, 0) / rs.length, last = rs[rs.length - 1];
-  const X = i => 10 + i / (pts.length - 1) * 280, Y = v => 100 - (v - min) / ((max - min) || 1) * 80;
+  const n = pts.length, rs = pts.map(p => p.r), min = Math.min(...rs), max = Math.max(...rs), avg = rs.reduce((a, b) => a + b, 0) / n, last = rs[n - 1];
+  const iMax = rs.indexOf(max), iMin = rs.indexOf(min);
+  const W = 320, H = 172, L = 52, R = 12, T = 24, B = 30;
+  const X = i => L + i / (n - 1) * (W - L - R), Y = v => T + (max - v) / ((max - min) || 1) * (H - T - B);
+  histView = { pts, X, Y, W, L, R };
   const path = pts.map((p, i) => `${i ? "L" : "M"}${X(i).toFixed(1)} ${Y(p.r).toFixed(1)}`).join(" ");
-  const diff = (last / avg - 1) * 100;
-  const msg = Math.abs(diff) < 0.3 ? "한 달 평균과 비슷해요." : diff > 0 ? `한 달 평균보다 ${diff.toFixed(1)}% 높아요 (환전엔 불리)` : `한 달 평균보다 ${(-diff).toFixed(1)}% 낮아요 (환전엔 유리)`;
-  return `<svg viewBox="0 0 300 110" class="hist"><path d="${path}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(pts.length - 1).toFixed(1)}" cy="${Y(last).toFixed(1)}" r="4" fill="var(--accent)"/></svg>
-    <div class="line"><span>가장 최근 (${pts[pts.length - 1].d.slice(5).replace("-", "/")})</span><b>${num(last, 4)}원</b></div>
-    <div class="line"><span>한 달 평균</span><b>${num(avg, 4)}원</b></div>
-    <div class="line"><span>가장 높은 날 / 낮은 날</span><b>${num(max, 4)} / ${num(min, 4)}원</b></div>
+  const area = `${path} L${X(n - 1).toFixed(1)} ${H - B} L${X(0).toFixed(1)} ${H - B} Z`;
+  const mid = (max + min) / 2, lbl = "font-size='10' fill='#97a1bd'";
+  const dFmt = d => (histPeriod === "3m" || histPeriod === "1y") ? d.slice(2).replace(/-/g, ".") : d.slice(5).replace("-", "/");
+  const hiAnchor = X(iMax) > W / 2 ? "end" : "start", loAnchor = X(iMin) > W / 2 ? "end" : "start";
+  const per = HPER[histPeriod][0], diff = (last / avg - 1) * 100;
+  const msg = Math.abs(diff) < 0.3 ? `${per} 평균과 비슷해요.` : diff > 0 ? `${per} 평균보다 ${diff.toFixed(1)}% 높아요 (환전엔 불리)` : `${per} 평균보다 ${(-diff).toFixed(1)}% 낮아요 (환전엔 유리)`;
+  const svg = `<svg viewBox="0 0 ${W} ${H}" class="hist">
+    <defs><linearGradient id="hg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fb0ff" stop-opacity=".28"/><stop offset="1" stop-color="#8fb0ff" stop-opacity="0"/></linearGradient></defs>
+    ${[max, mid, min].map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="rgba(255,255,255,.13)" stroke-dasharray="3 3"/><text x="${L - 6}" y="${(Y(v) + 3.5).toFixed(1)}" text-anchor="end" ${lbl}>${fmtR(v)}</text>`).join("")}
+    <line x1="${L}" x2="${W - R}" y1="${Y(avg).toFixed(1)}" y2="${Y(avg).toFixed(1)}" stroke="#ffd37a" stroke-opacity=".7" stroke-dasharray="1 4" stroke-linecap="round"/>
+    <text x="${W - R}" y="${(Y(avg) - 4).toFixed(1)}" text-anchor="end" font-size="9" fill="#ffd37a">평균 ${fmtR(avg)}</text>
+    <path d="${area}" fill="url(#hg)"/>
+    <path d="${path}" fill="none" stroke="#8fb0ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${X(iMax).toFixed(1)}" cy="${Y(max).toFixed(1)}" r="3.5" fill="#ff7b7f"/><text x="${X(iMax).toFixed(1)}" y="${(Y(max) - 8).toFixed(1)}" text-anchor="${hiAnchor}" font-size="10" fill="#ff7b7f">최고 ${fmtR(max)}</text>
+    <circle cx="${X(iMin).toFixed(1)}" cy="${Y(min).toFixed(1)}" r="3.5" fill="#2fc79a"/><text x="${X(iMin).toFixed(1)}" y="${(Y(min) + 15).toFixed(1)}" text-anchor="${loAnchor}" font-size="10" fill="#2fc79a">최저 ${fmtR(min)}</text>
+    <circle cx="${X(n - 1).toFixed(1)}" cy="${Y(last).toFixed(1)}" r="5" fill="#8fb0ff" stroke="#fff" stroke-width="1.5"/>
+    <text x="${L}" y="${H - 8}" text-anchor="start" ${lbl}>${dFmt(pts[0].d)}</text><text x="${W - R}" y="${H - 8}" text-anchor="end" ${lbl}>${dFmt(pts[n - 1].d)}</text>
+    <line id="hLine" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="#fff" stroke-opacity=".55" style="display:none"/><circle id="hDot" r="4" fill="#fff" style="display:none"/>
+  </svg>`;
+  return `<div class="histtip" id="histTip">${pts[n - 1].d} · ${fmtR(last)}원</div>${svg}
+    <div class="line"><span>가장 최근 (${dFmt(pts[n - 1].d)})</span><b>${num(last, 4)}원</b></div>
+    <div class="line"><span>${per} 평균</span><b>${num(avg, 4)}원</b></div>
+    <div class="line"><span style="color:#ff7b7f">최고 (${dFmt(pts[iMax].d)})</span><b>${num(max, 4)}원</b></div>
+    <div class="line"><span style="color:#2fc79a">최저 (${dFmt(pts[iMin].d)})</span><b>${num(min, 4)}원</b></div>
     <p class="note" style="color:${diff > 0.3 ? "var(--danger)" : "var(--accent)"}">${msg}</p>
-    <p class="note">${st === "fail" ? "최신 값을 불러오지 못해 저장된 값을 보여줘요. " : ""}은행 기준 환율이라 실제 환전 환율과 다르고, 주말은 직전 영업일 값이에요.</p>`;
+    <p class="note">그래프를 손가락으로 짚으면 그날 환율이 위에 나와요. ${st === "fail" ? "최신 값을 불러오지 못해 저장된 값을 보여줘요. " : ""}은행 기준 환율이라 실제 환전 환율과 다르고, 주말은 직전 영업일 값이에요.</p>`;
+}
+function histPoint(e) {
+  const svg = e.target.closest && e.target.closest(".hist"); if (!svg || !histView) return;
+  const v = histView, rect = svg.getBoundingClientRect(), px = (e.clientX - rect.left) / rect.width * v.W;
+  const i = Math.max(0, Math.min(v.pts.length - 1, Math.round((px - v.L) / (v.W - v.L - v.R) * (v.pts.length - 1))));
+  const p = v.pts[i], x = v.X(i), y = v.Y(p.r), line = $("hLine"), dot = $("hDot"), tip = $("histTip");
+  if (line) { line.setAttribute("x1", x); line.setAttribute("x2", x); line.style.display = ""; }
+  if (dot) { dot.setAttribute("cx", x); dot.setAttribute("cy", y); dot.style.display = ""; }
+  if (tip) tip.textContent = `${p.d} · ${fmtR(p.r)}원`;
 }
 async function loadHist(cur) {
   if (!cur || cur === "KRW") return;
-  const tok = ++histToken, cached = (S.hist || {})[cur];
-  if (cached && cached.time === today()) { histState[cur] = "ok"; const b = $("histBox"); if (b) b.innerHTML = histHtml(cur); return; }
-  histState[cur] = cached ? "ok" : "loading";
-  const box = $("histBox"); if (box) box.innerHTML = histHtml(cur);
+  const per = histPeriod, k = hkey(cur), tok = ++histToken, cached = (S.hist || {})[k];
+  const show = () => { if (tok === histToken && calcCur === cur && histPeriod === per && tab === "rates") { const b = $("histBox"); if (b) b.innerHTML = histHtml(cur); } };
+  if (cached && cached.time === today()) { histState[k] = "ok"; show(); return; }
+  histState[k] = cached ? "ok" : "loading"; show();
   try {
-    const res = await fetch(`https://api.frankfurter.dev/v2/rates?base=${cur}&quotes=KRW&from=${dayStr(-30)}&to=${dayStr(0)}`);
+    const res = await fetch(`https://api.frankfurter.dev/v2/rates?base=${cur}&quotes=KRW&from=${dayStr(-HPER[per][1])}&to=${dayStr(0)}`);
     if (!res.ok) throw new Error("http " + res.status);
     const j = await res.json();
     let data = [];
     if (Array.isArray(j)) data = j.map(x => ({ d: x.date, r: x.rate }));
     else if (j && j.rates) data = Object.entries(j.rates).map(([d, v]) => ({ d, r: typeof v === "object" ? v.KRW : v }));
     data = data.filter(x => x.d && x.r > 0).sort((a, b) => a.d < b.d ? -1 : 1);
-    if (data.length < 2) histState[cur] = "empty";
-    else { S.hist = S.hist || {}; S.hist[cur] = { time: today(), data }; histState[cur] = "ok"; save(); }
-  } catch (e) { histState[cur] = "fail"; }
-  if (tok === histToken && calcCur === cur && tab === "rates") { const b = $("histBox"); if (b) b.innerHTML = histHtml(cur); }
+    if (data.length < 2) histState[k] = "empty";
+    else { S.hist = S.hist || {}; S.hist[k] = { time: today(), data }; histState[k] = "ok"; save(); }
+  } catch (e) { histState[k] = "fail"; }
+  show();
 }
 
 // ============ 화면: 환율 ============
@@ -497,7 +533,9 @@ function viewRates() {
       <div class="big" id="cRes">0원</div><p class="note" id="cNote">1${ck(calcCur)} =${num(S.rates[calcCur], 4)}원 (기준환율)</p>
       <label>원화로 입력 → 외화</label><input id="cKrw" type="number" inputmode="numeric" placeholder="예: 10000">
       <div class="big" id="cRes2" style="font-size:20px">${cs(calcCur)}0</div></div>
-    <div class="card"><h2>환율 추이 · 최근 30일</h2><p class="note" style="margin-top:0">위 계산기에서 고른 통화의 흐름이에요. 환전 시점을 고를 때 참고하세요.</p><div id="histBox">${histHtml(calcCur)}</div></div>
+    <div class="card"><h2>환율 추이</h2><p class="note" style="margin-top:0">위 계산기에서 고른 통화의 흐름이에요. 환전 시점을 고를 때 참고하세요.</p>
+      <div class="chips" style="margin-bottom:10px">${Object.keys(HPER).map(k => `<button class="chip periodchip ${histPeriod === k ? "on" : ""}" data-act="histPeriod" data-v="${k}">${HPER[k][0]}</button>`).join("")}</div>
+      <div id="histBox">${histHtml(calcCur)}</div></div>
     ${simHtml(t)}
     <div class="card"><h2>기준환율 (1단위 = 몇 원)</h2>${rateRows}
       <button class="full sub" data-act="fetchRates">최신 환율 불러오기 (인터넷 필요)</button>
@@ -851,6 +889,12 @@ function act(a, b) {
   }
   if (a === "copyLink") copy(makeLink(t));
   if (a === "calcCur") { calcCur = b.dataset.v; calcPicked = true; render(); }
+  if (a === "histPeriod") {
+    histPeriod = b.dataset.v;
+    document.querySelectorAll(".periodchip").forEach(x => x.classList.toggle("on", x.dataset.v === histPeriod));
+    const bx = $("histBox"); if (bx) bx.innerHTML = histHtml(calcCur);
+    loadHist(calcCur);
+  }
   if (a === "fetchRates") fetchRates();
   if (a === "addWish") {
     wishOf(fund(t)).push({ id: uid(), name: "", price: 0 }); save(); render();
@@ -860,6 +904,8 @@ function act(a, b) {
   if (a === "delWish") { const f = fund(t); f.wish = wishOf(f).filter(x => x.id !== b.dataset.id); save(); render(); }
 }
 
+$("view").addEventListener("pointermove", histPoint);
+$("view").addEventListener("pointerdown", histPoint);
 $("view").addEventListener("click", e => { const b = e.target.closest("[data-act]"); if (b) act(b.dataset.act, b); });
 $("view").addEventListener("input", e => {
   const el = e.target, t = trip();
