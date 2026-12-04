@@ -87,6 +87,7 @@
   .cmp { padding: 8px 0; border-bottom: 1px solid var(--line); }
   .cmp:last-child { border-bottom: 0; }
   .cmp-h { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 2px; }
+  .daybars { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
   .pie { width: 160px; height: 160px; border-radius: 50%; margin: 4px auto 14px; }
   .tr.done { opacity: .55; }
   .tr.done b { text-decoration: line-through; }
@@ -478,6 +479,13 @@ function daySumText(t, d) {
   const loc = CATS.reduce((s, c) => s + (parseFloat(row[c]) || 0), 0);
   return loc > 0 ? `${cs(cur)}${num(loc, r >= 100 ? 2 : 0)} · ${won(loc * r)}` : "미입력";
 }
+// 그날 적은 금액을 카테고리별 막대로 (날짜 입력칸 안에서 바로 확인)
+function dayBars(t, d) {
+  const x = dayData(t).byDay[d - 1];
+  if (!x || x.sum <= 0) return "";
+  const max = Math.max(...CATS.map(c => x.cats[c]), 1);
+  return `<div class="daybars">${CATS.filter(c => x.cats[c] > 0).map(c => `<div class="bar"><span class="lb">${c}</span><div class="bg"><i style="width:${x.cats[c] / max * 100}%;background:${COLORS[c]}"></i></div><span class="val">${won(x.cats[c])}</span></div>`).join("")}</div>`;
+}
 function statsOut(t) {
   const f = fund(t), D = dayData(t), plan = allocOf(f);
   if (D.total === 0) return '<div class="card"><p class="empty">금액을 적으면 예산과 비교한 그래프가 나와요.</p></div>';
@@ -514,9 +522,6 @@ function statsOut(t) {
       ${hasPlan ? `<div class="bar"><span class="lb">계획</span><div class="bg"><i style="width:${p / maxC * 100}%;background:#3b4a6e"></i></div><span class="val">${won(p)}</span></div>` : ""}
       <div class="bar"><span class="lb">실제</span><div class="bg"><i style="width:${a / maxC * 100}%;background:${over ? "var(--danger)" : COLORS[c]}"></i></div><span class="val">${won(a)}</span></div></div>`;
   }).join("");
-  const maxCell = Math.max(...D.byDay.flatMap(x => CATS.map(c => x.cats[c])), 1);
-  const perDay = D.byDay.filter(x => x.sum > 0).map(x => `<div class="cmp"><div class="cmp-h"><b>${x.d}일차</b><span style="color:var(--accent)">${won(x.sum)} · ${fx(x.sum)}</span></div>
-    ${CATS.filter(c => x.cats[c] > 0).map(c => `<div class="bar"><span class="lb">${c}</span><div class="bg"><i style="width:${x.cats[c] / maxCell * 100}%;background:${COLORS[c]}"></i></div><span class="val">${won(x.cats[c])}</span></div>`).join("")}</div>`).join("");
   const totalNote = done ? "" : `<p class="note">${D.filled}일 기록 기준이에요. 마지막 날까지 적으면 최종 결과가 돼요.</p>`;
   let acc = 0;
   const used = CATS.filter(c => D.byCat[c] > 0);
@@ -524,7 +529,6 @@ function statsOut(t) {
   const pieLegend = used.map(c => `<div class="line"><span><i class="dot" style="background:${COLORS[c]}"></i>${c}</span><b>${Math.round(D.byCat[c] / D.total * 100)}% · ${won(D.byCat[c])}</b></div>`).join("");
   return `<div class="card"><h2>예산 비교</h2>${head}</div>
     <div class="card"><h2>언제 얼마 썼나</h2><div class="legend">${legend}</div>${dayRows}${dayBudget ? `<p class="note">흰 세로선은 하루 예산(${won(dayBudget)})이에요.</p>` : ""}</div>
-    <div class="card"><h2>일차별로 무엇에 썼나</h2>${perDay}</div>
     <div class="card"><h2>총합 (계획과 비교)</h2>${cmp}${totalNote}</div>
     <div class="card"><h2>쓴 돈의 비율</h2><div class="pie" style="background:radial-gradient(circle at center, #161e33 0 42%, transparent 43%), conic-gradient(${stops})"></div>${pieLegend}</div>`;
 }
@@ -537,7 +541,7 @@ function viewStats() {
   const hasData = d => CATS.some(c => parseFloat((dd[d] || {})[c]) > 0);
   let openDay = n; for (let d = 1; d <= n; d++) if (!hasData(d)) { openDay = d; break; }
   const daysHtml = Array.from({ length: n }, (_, i) => i + 1).map(d => `<details ${d === openDay ? "open" : ""}><summary>${d}일차 <span class="mute" data-dsum="${d}" style="display:inline;margin:0 0 0 6px">${daySumText(t, d)}</span></summary>
-    <div class="grid2">${CATS.map(c => `<div><label>${c}</label><input type="number" inputmode="decimal" step="any" data-dd="${d}|${c}" value="${(dd[d] || {})[c] > 0 ? dd[d][c] : ""}" placeholder="0"></div>`).join("")}</div></details>`).join("");
+    <div class="grid2">${CATS.map(c => `<div><label>${c}</label><input type="number" inputmode="decimal" step="any" data-dd="${d}|${c}" value="${(dd[d] || {})[c] > 0 ? dd[d][c] : ""}" placeholder="0"></div>`).join("")}</div><div data-dbars="${d}">${dayBars(t, d)}</div></details>`).join("");
   return `<div class="card"><h2>날짜별 지출 기록</h2>
     <p class="note" style="margin-top:0">${cs(cur)} ${CURS[cur][0]} 기준으로 쓴 만큼 적어요. 이 기록이 예산과 비교돼요. (정산 탭은 함께 쓴 돈을 나누는 용도예요.)</p>${daysHtml}</div>
     ${t.ended ? `<div id="statsOut">${statsOut(t)}</div><button class="full sub" data-act="reopen">기록 수정하기</button>`
@@ -740,6 +744,7 @@ $("view").addEventListener("input", e => {
     const [d, c] = el.dataset.dd.split("|"), dd = daily(t); dd[d] = dd[d] || {}; dd[d][c] = parseFloat(el.value) || 0; save();
     const so = $("statsOut"); if (so) so.innerHTML = statsOut(t);
     const ds = document.querySelector(`[data-dsum="${d}"]`); if (ds) ds.textContent = daySumText(t, d);
+    const db = document.querySelector(`[data-dbars="${d}"]`); if (db) db.innerHTML = dayBars(t, d);
     return;
   }
   if (el.dataset.p && t) {
