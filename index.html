@@ -483,6 +483,7 @@ function histHtml(cur) {
     <circle cx="${X(n - 1).toFixed(1)}" cy="${Y(last).toFixed(1)}" r="5" fill="#8fb0ff" stroke="#fff" stroke-width="1.5"/>
     <text x="${L}" y="${H - 8}" text-anchor="start" ${lbl}>${dFmt(pts[0].d)}</text><text x="${W - R}" y="${H - 8}" text-anchor="end" ${lbl}>${dFmt(pts[n - 1].d)}</text>
     <line id="hLine" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="#fff" stroke-opacity=".55" style="display:none"/><circle id="hDot" r="4" fill="#fff" style="display:none"/>
+    <text id="hTxt" font-size="12" font-weight="700" fill="#fff" stroke="#161e33" stroke-width="3" paint-order="stroke" text-anchor="middle" style="display:none"></text>
   </svg>`;
   return `<div class="histtip" id="histTip">${pts[n - 1].d} · ${fmtR(last)}원</div>${svg}
     <div class="line"><span>가장 최근 (${dFmt(pts[n - 1].d)})</span><b>${num(last, 4)}원</b></div>
@@ -500,6 +501,13 @@ function histPoint(e) {
   if (line) { line.setAttribute("x1", x); line.setAttribute("x2", x); line.style.display = ""; }
   if (dot) { dot.setAttribute("cx", x); dot.setAttribute("cy", y); dot.style.display = ""; }
   if (tip) tip.textContent = `${p.d} · ${fmtR(p.r)}원`;
+  const txt = $("hTxt");
+  if (txt) { // 흰 점 위에 숫자만 표시 (맨 위 근처면 점 아래, 양 끝이면 안쪽으로 정렬)
+    txt.textContent = fmtR(p.r);
+    txt.setAttribute("x", x); txt.setAttribute("y", y < 40 ? y + 20 : y - 10);
+    txt.setAttribute("text-anchor", x < v.L + 18 ? "start" : x > v.W - v.R - 18 ? "end" : "middle");
+    txt.style.display = "";
+  }
 }
 async function loadHist(cur) {
   if (!cur || cur === "KRW") return;
